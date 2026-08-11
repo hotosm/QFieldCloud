@@ -147,7 +147,7 @@ jobs:
         if: env.BUILD_FOR_TESTS == 'true' || env.PUBLISH_RUNTIME == 'true'
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/opengisch/qfieldcloud-${{ matrix.services.service_name }}
+          images: ghcr.io/${{ github.repository_owner }}/qfieldcloud-${{ matrix.services.service_name }}
 
           # Test images receive an exact commit tag. Master builds also tag the
           # runtime app with its commit SHA. Published releases use a
@@ -167,7 +167,7 @@ jobs:
         if: env.PUBLISH_RUNTIME == 'true'
         uses: docker/metadata-action@v6
         with:
-          images: opengisch/qfieldcloud-${{ matrix.services.service_name }}
+          images: ${{ github.repository_owner }}/qfieldcloud-${{ matrix.services.service_name }}
 
           tags: |
             type=match,pattern=v(.*),group=1,enable=${{ github.event_name == 'release' }}
@@ -231,8 +231,8 @@ jobs:
             ${{ steps.dockerhub_metadata.outputs.tags }}
           no-cache: ${{ github.event_name == 'release' }}
           pull: ${{ github.event_name == 'release' }}
-          cache-from: ${{ github.event_name != 'release' && format('type=registry,ref=ghcr.io/opengisch/qfieldcloud-{0}:buildcache', matrix.services.service_name) || '' }}
-          cache-to: ${{ github.event_name != 'release' && format('type=registry,ref=ghcr.io/opengisch/qfieldcloud-{0}:buildcache,mode=max', matrix.services.service_name) || '' }}
+          cache-from: ${{ github.event_name != 'release' && format('type=registry,ref=ghcr.io/{1}/qfieldcloud-{0}:buildcache', matrix.services.service_name, github.repository_owner) || '' }}
+          cache-to: ${{ github.event_name != 'release' && format('type=registry,ref=ghcr.io/{1}/qfieldcloud-{0}:buildcache,mode=max', matrix.services.service_name, github.repository_owner) || '' }}
 
   test:
     name: Run tests
@@ -279,8 +279,8 @@ jobs:
             sed -ri 's|^COMPOSE_FILE=.*|COMPOSE_FILE=docker-compose.yml:docker-compose.override.standalone.yml:docker-compose.override.test.yml:docker-compose.override.ci.yml|g' .env
             {
               echo "DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}"
-              echo "QFIELDCLOUD_QGIS3_IMAGE_NAME=ghcr.io/opengisch/qfieldcloud-qgis3:${DOCKER_IMAGE_TAG}"
-              echo "QFIELDCLOUD_QGIS4_IMAGE_NAME=ghcr.io/opengisch/qfieldcloud-qgis4:${DOCKER_IMAGE_TAG}"
+              echo "QFIELDCLOUD_QGIS3_IMAGE_NAME=ghcr.io/${{ github.repository_owner }}/qfieldcloud-qgis3:${DOCKER_IMAGE_TAG}"
+              echo "QFIELDCLOUD_QGIS4_IMAGE_NAME=ghcr.io/${{ github.repository_owner }}/qfieldcloud-qgis4:${DOCKER_IMAGE_TAG}"
             } >> .env
           else
             # Untrusted PRs cannot push to GHCR, so preserve the original local
@@ -463,8 +463,8 @@ jobs:
             sed -ri 's|^COMPOSE_FILE=.*|COMPOSE_FILE=docker-compose.yml:docker-compose.override.standalone.yml:docker-compose.override.test.yml:docker-compose.override.ci.yml|g' .env
             {
               echo "DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}"
-              echo "QFIELDCLOUD_QGIS3_IMAGE_NAME=ghcr.io/opengisch/qfieldcloud-qgis3:${DOCKER_IMAGE_TAG}"
-              echo "QFIELDCLOUD_QGIS4_IMAGE_NAME=ghcr.io/opengisch/qfieldcloud-qgis4:${DOCKER_IMAGE_TAG}"
+              echo "QFIELDCLOUD_QGIS3_IMAGE_NAME=ghcr.io/${{ github.repository_owner }}/qfieldcloud-qgis3:${DOCKER_IMAGE_TAG}"
+              echo "QFIELDCLOUD_QGIS4_IMAGE_NAME=ghcr.io/${{ github.repository_owner }}/qfieldcloud-qgis4:${DOCKER_IMAGE_TAG}"
             } >> .env
           else
             sed -ri 's/^COMPOSE_FILE=(.*)/COMPOSE_FILE=\1:docker-compose.override.test.yml/g' .env
