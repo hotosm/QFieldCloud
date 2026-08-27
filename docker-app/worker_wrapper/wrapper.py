@@ -563,7 +563,13 @@ class JobRun:
             self._cleanup_container(container, retriable)
 
         logger.info(
-            f"Finished execution with code {response['StatusCode']}, logs:\n{logs.decode()}"
+            "Docker worker finished: exit_code=%s",
+            status,
+        )
+
+        logger.debug(
+            "Docker worker logs:\n%s",
+            logs.decode("utf-8", errors="replace"),
         )
 
         if response["StatusCode"] == TIMEOUT_ERROR_EXIT_CODE:
