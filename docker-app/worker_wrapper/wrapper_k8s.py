@@ -213,6 +213,12 @@ class JobRun:
             "QFIELDCLOUD_EXTRA_ENVVARS": json.dumps(sorted(extra_envvars.keys())),
             "QFIELDCLOUD_TOKEN": token.key,
             "QFIELDCLOUD_URL": settings.QFIELDCLOUD_WORKER_QFIELDCLOUD_URL,
+            "QFC_SDK_CONNECT_TIMEOUT_S": str(
+                settings.QFIELDCLOUD_WORKER_SDK_CONNECT_TIMEOUT_S
+            ),
+            "QFC_SDK_READ_TIMEOUT_S": str(
+                settings.QFIELDCLOUD_WORKER_SDK_READ_TIMEOUT_S
+            ),
             "JOB_ID": str(self.job.id),
             "PROJ_DOWNLOAD_DIR": TRANSFORMATION_GRIDS_PATH,
             "QT_QPA_PLATFORM": "offscreen",
@@ -641,6 +647,16 @@ class JobRun:
 
             # Global error handler when handling a job
         except Exception as err:  # noqa: BLE001
+            # The job is deleted together with its project, which is ok to happen any time while the job is running.
+            if not Job.objects.filter(pk=self.job.pk).exists():
+                logger.info(
+                    f"Job {self.job.pk} was deleted while running, probably together with its project.",
+                    exc_info=err,
+                )
+
+                # Nothing to do here anymore, there is no job to update.
+                return
+
             tb = TracebackException.from_exception(err)
 
             feedback["error"] = str(err)
@@ -703,6 +719,7 @@ class ApplyDeltaJobRun(JobRun):
         "apply_deltas",
         "%(project__id)s",
         "%(project__the_qgis_file_name)s",
+        "%(project__unique_constraint_delta_behavior)s",
     ]
 
     def __init__(self, job_id: str) -> None:
@@ -846,12 +863,7 @@ class ProcessProjectfileJobRun(JobRun):
 
     def after_worker_run(self) -> None:
         project = self.job.project
-
-        project.project_details = self.job.feedback["outputs"]["project_details"][
-            "project_details"
-        ]
-
-        update_fields = ["project_details"]
+        details = self.job.feedback["outputs"]["project_details"]["project_details"]
 
         # Since the `Project.qgis_version` field is newly added, we want to backfill it for old projects that didn't have it set,
         # but the `process_projectfile` job can detect the QGIS version from the project file and return it in the feedback, we can set it here.
@@ -859,18 +871,12 @@ class ProcessProjectfileJobRun(JobRun):
         # the correct QGIS docker image to run the job.
         # Therefore, we cannot use the very similar `QgisProject.qgis_version` field,
         # which is not populated until the first `process_projectfile` job is run.
-        if self.job.project.qgis_version is None and project.project_details.get(
-            "qgis_version"
-        ):
-            project.qgis_version = project.project_details["qgis_version"]
-            update_fields.append("qgis_version")
-
-        project.save(update_fields=update_fields)
+        if project.qgis_version is None and details.get("qgis_version"):
+            project.qgis_version = details["qgis_version"]
+            project.save(update_fields=["qgis_version"])
 
         QgisProject.objects.update_from_details(
-            project,
-            project.the_qgis_file.latest_version,
-            project.project_details,
+            project, project.the_qgis_file.latest_version, details
         )
 
     def after_worker_exception(self) -> None:
@@ -878,11 +884,6 @@ class ProcessProjectfileJobRun(JobRun):
 
         if hasattr(project, "qgis_project"):
             project.qgis_project.delete()
-
-        # TODO @manylon: keep in sync with `QgisProject` until `Project.project_details` is dropped, see https://app.clickup.com/t/2192114/QF-8600
-        if project.project_details is not None:
-            project.project_details = None
-            project.save(update_fields=("project_details",))
 
 
 class CreateProjectJobRun(JobRun):
@@ -892,6 +893,37 @@ class CreateProjectJobRun(JobRun):
         "create_project",
         "%(project__id)s",
     ]
+
+    def get_qgis_image(self) -> str:
+        """Picks the QGIS image with the version of the clone project.
+
+        If the clone project doesn't have one, uses the source project's QGIS version.
+
+        A clone's own `qgis_version` is still unset at this point, so
+        without this, we'd always fall through to `JobRun.get_qgis_image()`'s
+        QGIS 3 default instead of matching the source project's version.
+        """
+        clone_from_project = None
+        if hasattr(self.job.project, "seed"):
+            clone_from_project = self.job.project.seed.clone_from_project
+
+        if (
+            self.job.project.qgis_version
+            or not clone_from_project
+            or not clone_from_project.qgis_version
+        ):
+            return super().get_qgis_image()
+
+        qgis_major_project_version = get_qgis_major_version(
+            clone_from_project.qgis_version
+        )
+
+        if qgis_major_project_version not in self.qgis_images:
+            raise JobError(
+                f"Unsupported QGIS major version {qgis_major_project_version} for project {self.job.project.id} cloned from project {clone_from_project.id} stored with {clone_from_project.qgis_version}."
+            )
+
+        return self.qgis_images[qgis_major_project_version]
 
 
 def cancel_orphaned_workers() -> None:
